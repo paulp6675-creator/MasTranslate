@@ -1,5 +1,5 @@
 
-name: Build Mas Translate APK
+name: Build MasTranslate APK
 
 on:
   workflow_dispatch:
@@ -12,30 +12,17 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract project ZIP
+      - name: Extract project
         run: |
           mkdir -p project
           ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found"
-            exit 1
-          fi
-
-          unzip -o "$ZIP_FILE" -d project
-
-          PROJECT_DIR=$(find project -name settings.gradle -printf '%h\n' | head -n 1)
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Gradle project not found"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found at: $PROJECT_DIR"
+          unzip -q "$ZIP_FILE" -d project
+          PROJECT_DIR=$(find project -type f -name "settings.gradle*" -printf '%h\n' | head -n 1)
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "Project directory: $PROJECT_DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -45,26 +32,43 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
 
       - name: Install Android packages
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+
+      - name: Fix Java and Kotlin targets
+        run: |
+          python3 - <<'PY'
+          import re, os
+          from pathlib import Path
+
+          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle"
+          s = p.read_text()
+
+          s = re.sub(r'compileOptions\s*\{[^}]*\}', '', s, flags=re.S)
+
+          block = """
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          """
+
+          s = re.sub(r'android\s*\{', 'android {' + block, s, count=1)
+          p.write_text(s)
+          PY
 
       - name: Build APK
         run: |
-          gradle -p "$PROJECT_DIR" assembleDebug
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MasTranslate-APK
-          path: project/**/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
