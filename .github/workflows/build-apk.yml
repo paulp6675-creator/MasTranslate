@@ -45,6 +45,18 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project directory: $PROJECT_DIR"
 
+      - name: Apply floating translation service
+        shell: bash
+        run: |
+          set -e
+          SERVICE_FILE=$(find "$PROJECT_DIR/app/src/main/java" -type f -name "ScreenTranslateService.kt" | head -n 1)
+          if [ -z "$SERVICE_FILE" ]; then
+            echo "ScreenTranslateService.kt was not found in the extracted project"
+            exit 1
+          fi
+          cp patch/ScreenTranslateService.kt "$SERVICE_FILE"
+          echo "Applied manual floating translation button and translation panel"
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
