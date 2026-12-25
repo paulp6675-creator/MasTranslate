@@ -23,10 +23,12 @@ jobs:
         run: |
           set -e
 
-          ZIP_FILE="Mas-Translate-Android-Project(1).zip"
+          ZIP_FILE="Mas-Translate-Android-Project-FIXED(2).zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "Project ZIP not found: $ZIP_FILE"
+            echo "Files in repository:"
+            ls -la
             exit 1
           fi
 
