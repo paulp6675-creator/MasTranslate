@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import android.util.TypedValue
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -45,7 +46,7 @@ class ScreenTranslateService : AccessibilityService() {
     private fun addFloatingButton() {
         if (floatingButton != null) return
         val button = TextView(this).apply {
-            text = "ترجمه"
+            text = "ترجمه صفحه"
             setTextColor(0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -56,7 +57,10 @@ class ScreenTranslateService : AccessibilityService() {
             }
             elevation = dp(8).toFloat()
             contentDescription = "Translate visible screen"
-            setOnClickListener { translateVisibleScreen() }
+            setOnClickListener {
+                Toast.makeText(this@ScreenTranslateService, "دکمه ترجمه فعال است", Toast.LENGTH_SHORT).show()
+                translateVisibleScreen()
+            }
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
