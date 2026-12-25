@@ -55,55 +55,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Fix Kotlin source escapes
+      - name: Inspect Kotlin source
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import os
-          import re
 
           root = Path(os.environ["PROJECT_DIR"])
 
           for p in root.rglob("*.kt"):
-              s = p.read_text(encoding="utf-8")
-
-              # Fix invalid Kotlin escapes without changing valid escaped backslashes.
-              pattern = r"""(?<!\\)(?:\\\\)*\\(?![btnr'"\\$u])"""
-              s = re.sub(pattern, lambda m: m.group(0) + "\\", s)
-
-              p.write_text(s, encoding="utf-8")
-
-          p = root / "app/build.gradle"
-          s = p.read_text(encoding="utf-8")
-
-          s = re.sub(r'compileOptions\s*\{[^}]*\}', '', s, flags=re.S)
-
-          block = """
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          """
-
-          s = re.sub(
-              r'android\s*\{',
-              lambda m: m.group(0) + block,
-              s,
-              count=1
-          )
-
-          if "jvmTarget = \"17\"" not in s:
-              s += """
-
-          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          }
-          """
-
-          p.write_text(s, encoding="utf-8")
+              print("\nFILE:", p)
+              lines = p.read_text(encoding="utf-8").splitlines()
+              for number, line in enumerate(lines, 1):
+                  if "\\" in line:
+                      print(f"LINE {number}: {line!r}")
           PY
 
       - name: Build APK
