@@ -18,10 +18,16 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Extract project
+        shell: bash
         run: |
+          set -e
           mkdir -p project
-          unzip -q "Mas-Translate-Android-Project(1).zip" -d project
-          echo "PROJECT_DIR=project/MasTranslate" >> $GITHUB_ENV
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          test -n "$ZIP_FILE"
+          unzip -q "$ZIP_FILE" -d project
+          PROJECT_DIR=$(find project -type f -name "settings.gradle*" -printf '%h\n' | head -n 1)
+          test -n "$PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -34,7 +40,7 @@ jobs:
 
       - name: Install SDK packages
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -47,34 +53,44 @@ jobs:
           import os
           import re
 
-          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle"
-          s = p.read_text()
+          root = Path(os.environ["PROJECT_DIR"])
+          p = root / "app/build.gradle"
+          if not p.exists():
+              raise SystemExit("app/build.gradle not found")
 
-          s = re.sub(r'kotlinOptions\s*\{[^}]*\}', '', s, flags=re.S)
+          s = p.read_text(encoding="utf-8")
           s = re.sub(r'compileOptions\s*\{[^}]*\}', '', s, flags=re.S)
+          s = re.sub(r'kotlinOptions\s*\{[^}]*\}', '', s, flags=re.S)
 
           block = """
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
+          """
+          s = re.sub(r'android\s*\{', lambda m: m.group(0) + block, s, count=1)
+
+          if "kotlinOptions" not in s:
+              s = s.rstrip() + """
+
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
               kotlinOptions {
-                  jvmTarget = '17'
+                  jvmTarget = "17"
               }
+          }
           """
 
-          s = re.sub(r'android\s*\{', 'android {' + block, s, count=1)
-          p.write_text(s)
+          p.write_text(s, encoding="utf-8")
           PY
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug
+          gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MasTranslate-APK
-          path: project/MasTranslate/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
