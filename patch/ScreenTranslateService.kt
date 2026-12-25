@@ -63,8 +63,8 @@ class ScreenTranslateService : AccessibilityService() {
             elevation = dp(8).toFloat()
             contentDescription = "Translate visible screen"
             setOnClickListener {
-                Toast.makeText(this@ScreenTranslateService, "دکمه ترجمه فعال است", Toast.LENGTH_SHORT).show()
-                translateVisibleScreen()
+                showResult("در حال خواندن متن صفحه…")
+                mainHandler.post { translateVisibleScreen() }
             }
         }
         val params = WindowManager.LayoutParams(
@@ -94,12 +94,12 @@ class ScreenTranslateService : AccessibilityService() {
         }
         val parts = LinkedHashSet<String>()
         try {
-            collectText(root, parts)
+            collectText(root, parts, 0, intArrayOf(0), intArrayOf(0))
         } catch (_: Exception) {
             showResult("خواندن متن صفحه ناموفق بود. دوباره تلاش کنید.")
             return
         }
-        val source = parts.joinToString("\n").trim().take(12000)
+        val source = parts.joinToString("\n").trim().take(7000)
         if (source.isBlank()) {
             showResult("متن قابل ترجمه‌ای در صفحه پیدا نشد.")
             return
@@ -121,7 +121,7 @@ class ScreenTranslateService : AccessibilityService() {
         }
         mainHandler.postDelayed(timeout, 45000L)
 
-        val chunks = splitText(source, 3500)
+        val chunks = splitText(source, 900)
         try {
             currentTranslator.downloadModelIfNeeded()
                 .addOnSuccessListener {
@@ -207,14 +207,30 @@ class ScreenTranslateService : AccessibilityService() {
             }
     }
 
-    private fun collectText(node: AccessibilityNodeInfo, output: MutableSet<String>) {
+    private fun collectText(
+        node: AccessibilityNodeInfo,
+        output: MutableSet<String>,
+        depth: Int,
+        visited: IntArray,
+        characters: IntArray
+    ) {
+        if (depth > 24 || visited[0] >= 350 || characters[0] >= 7000) return
+        visited[0]++
         val value = node.text?.toString()?.trim().orEmpty()
-        if (value.isNotEmpty()) output.add(value)
+        if (value.isNotEmpty() && output.add(value)) characters[0] += value.length
         val description = node.contentDescription?.toString()?.trim().orEmpty()
-        if (description.isNotEmpty()) output.add(description)
-        for (index in 0 until node.childCount) {
-            val child = node.getChild(index) ?: continue
-            collectText(child, output)
+        if (description.isNotEmpty() && output.add(description)) characters[0] += description.length
+        var index = 0
+        while (index < node.childCount && visited[0] < 350 && characters[0] < 7000) {
+            val child = node.getChild(index)
+            if (child != null) {
+                try {
+                    collectText(child, output, depth + 1, visited, characters)
+                } finally {
+                    child.recycle()
+                }
+            }
+            index++
         }
     }
 
@@ -286,8 +302,17 @@ class ScreenTranslateService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
-        windowManager.addView(panel, params)
-        resultPanel = panel
+        try {
+            windowManager.addView(panel, params)
+            resultPanel = panel
+        } catch (error: Exception) {
+            resultPanel = null
+            Toast.makeText(
+                this,
+                "نمایش پنجره ناموفق بود: ${error.localizedMessage ?: "خطای دسترسی"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun removeResultPanel() {
