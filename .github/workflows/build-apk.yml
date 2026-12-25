@@ -1,3 +1,4 @@
+
 name: Build Mas Translate APK
 
 on:
@@ -12,8 +13,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Extract project
-        run: |
-          unzip -o "Mas-Translate-Android-Project(1).zip" -d .
+        run: unzip -o "Mas-Translate-Android-Project(1).zip" -d .
 
       - uses: actions/setup-java@v4
         with:
@@ -25,6 +25,11 @@ jobs:
           gradle-version: '8.9'
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Build APK
         run: gradle assembleDebug
