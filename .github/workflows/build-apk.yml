@@ -22,7 +22,6 @@ jobs:
           unzip -q "$ZIP_FILE" -d project
           PROJECT_DIR=$(find project -type f -name "settings.gradle*" -printf '%h\n' | head -n 1)
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "Project directory: $PROJECT_DIR"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -30,34 +29,29 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android packages
+      - name: Install Android SDK
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Fix Java and Kotlin targets
+      - name: Fix Java target
         run: |
           python3 - <<'PY'
           import re, os
           from pathlib import Path
-
           p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle"
           s = p.read_text()
-
           s = re.sub(r'compileOptions\s*\{[^}]*\}', '', s, flags=re.S)
-
           block = """
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
           """
-
           s = re.sub(r'android\s*\{', 'android {' + block, s, count=1)
           p.write_text(s)
           PY
