@@ -22,21 +22,28 @@ jobs:
         shell: bash
         run: |
           set -e
-          mkdir -p project
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found"
+
+          ZIP_FILE="Mas-Translate-Android-Project(1).zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "Project ZIP not found: $ZIP_FILE"
             exit 1
           fi
+
+          mkdir -p project
           unzip -q "$ZIP_FILE" -d project
+
           PROJECT_DIR=$(find project -type f -name "settings.gradle*" -printf '%h\n' | head -n 1)
+
           if [ -z "$PROJECT_DIR" ]; then
             echo "Gradle project not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set up Java
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project directory: $PROJECT_DIR"
+
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,8 +53,16 @@ jobs:
         shell: bash
         run: |
           set -e
+
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android SDK manager not found"
+            exit 1
+          fi
+
           yes | "$SDKMANAGER" --licenses || true
+
           "$SDKMANAGER" --install "platform-tools"
           "$SDKMANAGER" --install "platforms;android-35"
           "$SDKMANAGER" --install "build-tools;35.0.0"
@@ -55,28 +70,44 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Inspect Kotlin source
+      - name: Align Java and Kotlin targets
         shell: bash
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
+          set -e
 
-          root = Path(os.environ["PROJECT_DIR"])
+          cat >> "$PROJECT_DIR/app/build.gradle" <<'GRADLE'
 
-          for p in root.rglob("*.kt"):
-              print("\nFILE:", p)
-              lines = p.read_text(encoding="utf-8").splitlines()
-              for number, line in enumerate(lines, 1):
-                  if "\\" in line:
-                      print(f"LINE {number}: {line!r}")
-          PY
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          GRADLE
+
+          echo "Java and Kotlin targets set to 17"
 
       - name: Build APK
         shell: bash
         run: |
+          set -e
           cd "$PROJECT_DIR"
           gradle assembleDebug --stacktrace
+
+          APK=$(find app/build/outputs/apk/debug -type f -name "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "APK was not generated"
+            exit 1
+          fi
+
+          echo "APK generated: $APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
