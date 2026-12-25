@@ -1,3 +1,4 @@
+Writing
 name: Build MasTranslate APK
 
 on:
@@ -66,20 +67,34 @@ jobs:
 
           for p in root.rglob("*.kt"):
               s = p.read_text(encoding="utf-8")
-              s = re.sub(r"""\\(?![btnr'"\\$u])""", r"\\\\", s)
+
+              # Fix invalid Kotlin escapes without changing valid escaped backslashes.
+              pattern = r"""(?<!\\)(?:\\\\)*\\(?![btnr'"\\$u])"""
+              s = re.sub(pattern, lambda m: m.group(0) + "\\", s)
+
               p.write_text(s, encoding="utf-8")
 
           p = root / "app/build.gradle"
           s = p.read_text(encoding="utf-8")
+
           s = re.sub(r'compileOptions\s*\{[^}]*\}', '', s, flags=re.S)
+
           block = """
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
               }
           """
-          s = re.sub(r'android\s*\{', lambda m: m.group(0) + block, s, count=1)
-          s += """
+
+          s = re.sub(
+              r'android\s*\{',
+              lambda m: m.group(0) + block,
+              s,
+              count=1
+          )
+
+          if "jvmTarget = \"17\"" not in s:
+              s += """
 
           tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
               kotlinOptions {
@@ -87,6 +102,7 @@ jobs:
               }
           }
           """
+
           p.write_text(s, encoding="utf-8")
           PY
 
