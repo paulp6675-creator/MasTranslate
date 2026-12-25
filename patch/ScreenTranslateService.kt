@@ -13,6 +13,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.util.TypedValue
+import android.os.Handler
+import android.os.Looper
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.Translator
@@ -23,6 +25,9 @@ class ScreenTranslateService : AccessibilityService() {
     private var floatingButton: TextView? = null
     private var resultPanel: View? = null
     private var translator: Translator? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var translating = false
+    private var requestNumber = 0
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -78,31 +83,73 @@ class ScreenTranslateService : AccessibilityService() {
     }
 
     private fun translateVisibleScreen() {
+        if (translating) {
+            showResult("ترجمه قبلی هنوز تمام نشده است. چند لحظه صبر کنید.")
+            return
+        }
         val root = rootInActiveWindow
         if (root == null) {
             showResult("متنی از صفحه قابل دریافت نیست.")
             return
         }
         val parts = LinkedHashSet<String>()
-        collectText(root, parts)
+        try {
+            collectText(root, parts)
+        } catch (_: Exception) {
+            showResult("خواندن متن صفحه ناموفق بود. دوباره تلاش کنید.")
+            return
+        }
         val source = parts.joinToString("\n").trim().take(4000)
         if (source.isBlank()) {
             showResult("متن قابل ترجمه‌ای در صفحه پیدا نشد.")
             return
         }
-        showResult("در حال آماده‌سازی ترجمه…")
         val currentTranslator = translator
         if (currentTranslator == null) {
-            showResult("مترجم آماده نیست. سرویس را یک‌بار خاموش و روشن کنید.")
+            showResult("مترجم آماده نیست. دسترسی‌پذیری برنامه را خاموش و روشن کنید.")
             return
         }
-        currentTranslator.downloadModelIfNeeded()
-            .addOnSuccessListener {
-                currentTranslator.translate(source)
-                    .addOnSuccessListener { translated -> showResult(translated) }
-                    .addOnFailureListener { showResult("ترجمه انجام نشد: ${it.localizedMessage ?: "خطای نامشخص"}") }
+
+        translating = true
+        val thisRequest = ++requestNumber
+        showResult("در حال آماده‌سازی ترجمه…")
+        val timeout = Runnable {
+            if (translating && requestNumber == thisRequest) {
+                translating = false
+                showResult("پاسخی از موتور ترجمه دریافت نشد. اینترنت را بررسی کنید و دوباره بزنید.")
             }
-            .addOnFailureListener { showResult("دریافت مدل ترجمه ناموفق بود. اتصال اینترنت را بررسی کنید.") }
+        }
+        mainHandler.postDelayed(timeout, 45000L)
+
+        try {
+            currentTranslator.downloadModelIfNeeded()
+                .addOnSuccessListener {
+                    if (!translating || requestNumber != thisRequest) return@addOnSuccessListener
+                    currentTranslator.translate(source)
+                        .addOnSuccessListener { translated ->
+                            if (requestNumber != thisRequest) return@addOnSuccessListener
+                            mainHandler.removeCallbacks(timeout)
+                            translating = false
+                            showResult(translated)
+                        }
+                        .addOnFailureListener { error ->
+                            if (requestNumber != thisRequest) return@addOnFailureListener
+                            mainHandler.removeCallbacks(timeout)
+                            translating = false
+                            showResult("ترجمه انجام نشد: ${error.localizedMessage ?: "خطای نامشخص"}")
+                        }
+                }
+                .addOnFailureListener { error ->
+                    if (requestNumber != thisRequest) return@addOnFailureListener
+                    mainHandler.removeCallbacks(timeout)
+                    translating = false
+                    showResult("دریافت مدل ترجمه ناموفق بود: ${error.localizedMessage ?: "اتصال اینترنت را بررسی کنید."}")
+                }
+        } catch (error: Exception) {
+            mainHandler.removeCallbacks(timeout)
+            translating = false
+            showResult("خطا در راه‌اندازی مترجم: ${error.localizedMessage ?: "خطای نامشخص"}")
+        }
     }
 
     private fun collectText(node: AccessibilityNodeInfo, output: MutableSet<String>) {
@@ -189,6 +236,8 @@ class ScreenTranslateService : AccessibilityService() {
             try { windowManager.removeView(it) } catch (_: Exception) {}
         }
         floatingButton = null
+        mainHandler.removeCallbacksAndMessages(null)
+        translating = false
         translator?.close()
         translator = null
         super.onDestroy()
