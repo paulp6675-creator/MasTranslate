@@ -99,7 +99,7 @@ class ScreenTranslateService : AccessibilityService() {
             showResult("خواندن متن صفحه ناموفق بود. دوباره تلاش کنید.")
             return
         }
-        val source = parts.joinToString("\n").trim().take(4000)
+        val source = parts.joinToString("\n").trim().take(12000)
         if (source.isBlank()) {
             showResult("متن قابل ترجمه‌ای در صفحه پیدا نشد.")
             return
@@ -121,23 +121,12 @@ class ScreenTranslateService : AccessibilityService() {
         }
         mainHandler.postDelayed(timeout, 45000L)
 
+        val chunks = splitText(source, 3500)
         try {
             currentTranslator.downloadModelIfNeeded()
                 .addOnSuccessListener {
                     if (!translating || requestNumber != thisRequest) return@addOnSuccessListener
-                    currentTranslator.translate(source)
-                        .addOnSuccessListener { translated ->
-                            if (requestNumber != thisRequest) return@addOnSuccessListener
-                            mainHandler.removeCallbacks(timeout)
-                            translating = false
-                            showResult(translated)
-                        }
-                        .addOnFailureListener { error ->
-                            if (requestNumber != thisRequest) return@addOnFailureListener
-                            mainHandler.removeCallbacks(timeout)
-                            translating = false
-                            showResult("ترجمه انجام نشد: ${error.localizedMessage ?: "خطای نامشخص"}")
-                        }
+                    translateChunks(currentTranslator, chunks, 0, mutableListOf(), thisRequest, timeout)
                 }
                 .addOnFailureListener { error ->
                     if (requestNumber != thisRequest) return@addOnFailureListener
@@ -150,6 +139,72 @@ class ScreenTranslateService : AccessibilityService() {
             translating = false
             showResult("خطا در راه‌اندازی مترجم: ${error.localizedMessage ?: "خطای نامشخص"}")
         }
+    }
+
+    private fun splitText(text: String, maxLength: Int): List<String> {
+        val chunks = mutableListOf<String>()
+        val current = StringBuilder()
+        for (line in text.lines()) {
+            var remaining = line.trim()
+            while (remaining.isNotEmpty()) {
+                val available = maxLength - current.length - 1
+                if (available <= 0) {
+                    chunks.add(current.toString().trim())
+                    current.clear()
+                    continue
+                }
+                if (remaining.length <= available) {
+                    if (current.isNotEmpty()) current.append("\n")
+                    current.append(remaining)
+                    remaining = ""
+                } else {
+                    var cut = remaining.lastIndexOf(' ', available)
+                    if (cut < available / 2) cut = available
+                    val piece = remaining.substring(0, cut).trim()
+                    if (piece.isNotEmpty()) {
+                        if (current.isNotEmpty()) current.append("\n")
+                        current.append(piece)
+                    }
+                    remaining = remaining.substring(cut).trim()
+                    if (current.length >= maxLength - 100) {
+                        chunks.add(current.toString().trim())
+                        current.clear()
+                    }
+                }
+            }
+        }
+        if (current.isNotEmpty()) chunks.add(current.toString().trim())
+        return chunks.filter { it.isNotBlank() }
+    }
+
+    private fun translateChunks(
+        currentTranslator: Translator,
+        chunks: List<String>,
+        index: Int,
+        translatedParts: MutableList<String>,
+        thisRequest: Int,
+        timeout: Runnable
+    ) {
+        if (!translating || requestNumber != thisRequest) return
+        if (index >= chunks.size) {
+            mainHandler.removeCallbacks(timeout)
+            translating = false
+            showResult(translatedParts.joinToString("\n\n"))
+            return
+        }
+        showResult("در حال ترجمه بخش " + (index + 1) + " از " + chunks.size + "…")
+        currentTranslator.translate(chunks[index])
+            .addOnSuccessListener { translated ->
+                if (!translating || requestNumber != thisRequest) return@addOnSuccessListener
+                translatedParts.add(translated)
+                translateChunks(currentTranslator, chunks, index + 1, translatedParts, thisRequest, timeout)
+            }
+            .addOnFailureListener { error ->
+                if (requestNumber != thisRequest) return@addOnFailureListener
+                mainHandler.removeCallbacks(timeout)
+                translating = false
+                showResult("ترجمه بخش " + (index + 1) + " ناموفق بود: " + (error.localizedMessage ?: "خطای نامشخص"))
+            }
     }
 
     private fun collectText(node: AccessibilityNodeInfo, output: MutableSet<String>) {
