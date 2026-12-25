@@ -188,14 +188,29 @@ class ScreenTranslateService : AccessibilityService() {
             setTextColor(0xFF17233D.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         }
+        val refresh = TextView(this).apply {
+            text = "تازه‌سازی"
+            setTextColor(0xFF16834A.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            contentDescription = "ترجمه دوباره صفحه"
+            setOnClickListener {
+                if (translating) {
+                    Toast.makeText(this@ScreenTranslateService, "ترجمه در حال انجام است؛ کمی صبر کنید.", Toast.LENGTH_SHORT).show()
+                } else {
+                    translateVisibleScreen()
+                }
+            }
+        }
         val close = TextView(this).apply {
             text = "بستن"
             setTextColor(0xFF2457C5.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(12), dp(6), dp(4), dp(6))
+            setPadding(dp(8), dp(6), dp(4), dp(6))
             setOnClickListener { removeResultPanel() }
         }
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(refresh)
         header.addView(close)
         panel.addView(header)
         val scroll = ScrollView(this)
